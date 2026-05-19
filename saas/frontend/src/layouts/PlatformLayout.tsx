@@ -1,5 +1,5 @@
 import { ProLayout } from '@ant-design/pro-components'
-import { LogoutOutlined, TeamOutlined } from '@ant-design/icons'
+import { LogoutOutlined, SettingOutlined, TeamOutlined } from '@ant-design/icons'
 import { Dropdown } from 'antd'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { clearSession, getSession } from '../lib/auth'
@@ -23,6 +23,17 @@ export function PlatformLayout() {
             path: '/platform/tenants',
             name: '租户管理',
             icon: <TeamOutlined />,
+          },
+          {
+            path: '/platform/default',
+            name: '默认配置',
+            icon: <SettingOutlined />,
+            routes: [
+              {
+                path: '/platform/default/order-sources',
+                name: '来源配置',
+              },
+            ],
           },
         ],
       }}

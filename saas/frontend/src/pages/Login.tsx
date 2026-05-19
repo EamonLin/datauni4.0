@@ -1,6 +1,6 @@
 import { LockOutlined, UserOutlined } from '@ant-design/icons'
 import { LoginForm, ProFormText } from '@ant-design/pro-components'
-import { message, Typography } from 'antd'
+import { message } from 'antd'
 import { useNavigate } from 'react-router-dom'
 import { setSession } from '../lib/auth'
 import { ApiError, api } from '../lib/api'
@@ -52,9 +52,6 @@ export function Login() {
           }
         }}
       >
-        <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
-          平台端默认账号：admin / admin123
-        </Typography.Paragraph>
         <ProFormText
           name="account"
           fieldProps={{ size: 'large', prefix: <UserOutlined /> }}

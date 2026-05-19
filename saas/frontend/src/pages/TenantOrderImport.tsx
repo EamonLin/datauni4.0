@@ -41,7 +41,7 @@ export function TenantOrderImport() {
 
   const loadSources = async () => {
     try {
-      const data = await orderSourceApi.listSources()
+      const data = await orderSourceApi.listSources({ includeDefaults: true })
       setSources(data)
     } catch {
       message.error('加载来源配置失败')
@@ -299,7 +299,7 @@ export function TenantOrderImport() {
                       style={{ width: '100%' }}
                       disabled={file.status === 'imported'}
                       options={sources.map((s) => ({
-                        label: s.sourceName,
+                        label: s.isDefault ? `系统默认 / ${s.sourceName}` : s.sourceName,
                         value: s.sourceId,
                       }))}
                     />

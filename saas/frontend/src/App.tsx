@@ -12,6 +12,7 @@ import { OrderSourceList } from './pages/OrderSourceList'
 import { ProductMappingList } from './pages/ProductMappingList'
 import { UnifiedProductStats } from './pages/UnifiedProductStats'
 import { DeviceStats } from './pages/DeviceStats'
+import { PlatformDefaultOrderSources } from './pages/PlatformDefaultOrderSources'
 
 function RequirePlatform({ children }: { children: ReactNode }) {
   const session = getSession()
@@ -67,6 +68,7 @@ function App() {
         >
           <Route index element={<Navigate to="/platform/tenants" replace />} />
           <Route path="tenants" element={<PlatformTenants />} />
+          <Route path="default/order-sources" element={<PlatformDefaultOrderSources />} />
         </Route>
 
         <Route

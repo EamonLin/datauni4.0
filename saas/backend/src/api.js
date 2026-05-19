@@ -421,11 +421,159 @@ export function registerApi(app, { db }) {
 
   app.get('/api/tenant/order-sources', auth, requireTenant, (req, res) => {
     const tenantId = req.user.tenantId
+    const includeDefaults = String(req.query.includeDefaults ?? '') === '1'
     const rows = db
       .prepare(
         'SELECT source_id, source_name, field_mapping, strip_quotes, refund_quantity_condition, created_at, updated_at FROM order_sources WHERE tenant_id = ? ORDER BY created_at DESC'
       )
       .all(tenantId)
+
+    let defaults = []
+    if (includeDefaults) {
+      defaults = db
+        .prepare(
+          'SELECT source_id, source_name, field_mapping, strip_quotes, refund_quantity_condition, created_at, updated_at FROM default_order_sources ORDER BY created_at DESC',
+        )
+        .all()
+    }
+
+    res.json([
+      ...defaults.map((r) => ({
+        sourceId: r.source_id,
+        sourceName: r.source_name,
+        fieldMapping: JSON.parse(r.field_mapping),
+        stripQuotes: JSON.parse(r.strip_quotes || '{}'),
+        refundQuantityCondition: JSON.parse(r.refund_quantity_condition || '{}'),
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+        isDefault: true,
+      })),
+      ...rows.map((r) => ({
+        sourceId: r.source_id,
+        sourceName: r.source_name,
+        fieldMapping: JSON.parse(r.field_mapping),
+        stripQuotes: JSON.parse(r.strip_quotes || '{}'),
+        refundQuantityCondition: JSON.parse(r.refund_quantity_condition || '{}'),
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+        isDefault: false,
+      })),
+    ])
+  })
+
+  app.get('/api/tenant/default-order-sources', auth, requireTenant, (req, res) => {
+    const rows = db
+      .prepare(
+        'SELECT source_id, source_name, field_mapping, strip_quotes, refund_quantity_condition, created_at, updated_at FROM default_order_sources ORDER BY created_at DESC',
+      )
+      .all()
+
+    res.json(
+      rows.map((r) => ({
+        sourceId: r.source_id,
+        sourceName: r.source_name,
+        fieldMapping: JSON.parse(r.field_mapping),
+        stripQuotes: JSON.parse(r.strip_quotes || '{}'),
+        refundQuantityCondition: JSON.parse(r.refund_quantity_condition || '{}'),
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+        isDefault: true,
+      })),
+    )
+  })
+
+  app.post('/api/tenant/order-sources/import-default', auth, requireTenant, (req, res) => {
+    const schemaSingle = z.object({
+      sourceId: z.string().min(1),
+    })
+    const schemaBatch = z.object({
+      sourceIds: z.array(z.string().min(1)).min(1),
+    })
+    const parsed = z.union([schemaBatch, schemaSingle]).safeParse(req.body)
+    if (!parsed.success) return res.status(400).json({ message: '参数错误' })
+
+    const tenantId = req.user.tenantId
+    const isSingle = 'sourceId' in parsed.data
+    const sourceIds = Array.from(
+      new Set(isSingle ? [parsed.data.sourceId] : parsed.data.sourceIds),
+    )
+
+    const importOne = (defaultSourceId) => {
+      const source = db
+        .prepare('SELECT * FROM default_order_sources WHERE source_id = ?')
+        .get(defaultSourceId)
+      if (!source) {
+        return { defaultSourceId, success: false, message: '来源不存在' }
+      }
+
+      const exists = db
+        .prepare('SELECT 1 FROM order_sources WHERE tenant_id = ? AND source_name = ?')
+        .get(tenantId, source.source_name)
+      if (exists) {
+        return { defaultSourceId, sourceName: source.source_name, success: false, message: '来源名称已存在' }
+      }
+
+      const newId = nanoid(10)
+      const now = new Date().toISOString()
+      try {
+        db.prepare(
+          'INSERT INTO order_sources (source_id, tenant_id, source_name, field_mapping, strip_quotes, refund_quantity_condition, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        ).run(
+          newId,
+          tenantId,
+          source.source_name,
+          source.field_mapping,
+          source.strip_quotes || '{}',
+          source.refund_quantity_condition || '{}',
+          now,
+          now,
+        )
+      } catch (e) {
+        return { defaultSourceId, sourceName: source.source_name, success: false, message: '导入失败' }
+      }
+
+      return {
+        defaultSourceId,
+        sourceId: newId,
+        sourceName: source.source_name,
+        success: true,
+        message: '导入成功',
+      }
+    }
+
+    const results = sourceIds.map((id) => importOne(id))
+
+    if (isSingle) {
+      const r = results[0]
+      if (!r.success) {
+        if (r.message === '来源不存在') return res.status(404).json({ message: r.message })
+        if (r.message === '来源名称已存在') return res.status(409).json({ message: r.message })
+        return res.status(500).json({ message: r.message })
+      }
+      return res.json({
+        success: true,
+        sourceId: r.sourceId,
+        sourceName: r.sourceName,
+        message: '导入成功',
+      })
+    }
+
+    const successCount = results.filter((r) => r.success).length
+    const failCount = results.length - successCount
+    return res.json({
+      success: true,
+      successCount,
+      failCount,
+      results,
+    })
+  })
+
+  app.get('/api/platform/default-order-sources', auth, requirePlatform, (req, res) => {
+    const rows = db
+      .prepare(
+        'SELECT source_id, source_name, field_mapping, strip_quotes, refund_quantity_condition, created_at, updated_at FROM default_order_sources ORDER BY created_at DESC',
+      )
+      .all()
 
     res.json(
       rows.map((r) => ({
@@ -438,6 +586,264 @@ export function registerApi(app, { db }) {
         updatedAt: r.updated_at,
       })),
     )
+  })
+
+  app.post('/api/platform/default-order-sources', auth, requirePlatform, (req, res) => {
+    const schema = z.object({
+      sourceName: z.string().min(1),
+      fieldMapping: z.record(z.string()),
+      stripQuotes: z.record(z.boolean()).optional(),
+      refundQuantityCondition: z
+        .object({
+          enabled: z.boolean(),
+          conditionColumn: z.string(),
+          operator: z.string(),
+          compareValue: z.string(),
+          resultType: z.string(),
+          resultValue: z.string(),
+        })
+        .optional(),
+    })
+    const parsed = schema.safeParse(req.body)
+    if (!parsed.success) return res.status(400).json({ message: '参数错误' })
+
+    const { sourceName, fieldMapping, stripQuotes, refundQuantityCondition } = parsed.data
+
+    const invalidFields = Object.keys(fieldMapping).filter((key) => !ORDER_FIELDS.includes(key))
+    if (invalidFields.length > 0) {
+      return res.status(400).json({ message: `无效的字段: ${invalidFields.join(', ')}` })
+    }
+
+    const sourceId = nanoid(10)
+    const now = new Date().toISOString()
+
+    try {
+      db.prepare(
+        'INSERT INTO default_order_sources (source_id, source_name, field_mapping, strip_quotes, refund_quantity_condition, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ).run(
+        sourceId,
+        sourceName,
+        JSON.stringify(fieldMapping),
+        JSON.stringify(stripQuotes || {}),
+        JSON.stringify(refundQuantityCondition || {}),
+        now,
+        now,
+      )
+    } catch (e) {
+      const msg = String(e?.message ?? '')
+      if (msg.includes('UNIQUE')) return res.status(409).json({ message: '来源名称已存在' })
+      return res.status(500).json({ message: '创建失败' })
+    }
+
+    res.json({
+      sourceId,
+      sourceName,
+      fieldMapping,
+      stripQuotes: stripQuotes || {},
+      refundQuantityCondition: refundQuantityCondition || {},
+      createdAt: now,
+      updatedAt: now,
+    })
+  })
+
+  app.put('/api/platform/default-order-sources/:sourceId', auth, requirePlatform, (req, res) => {
+    const schema = z.object({
+      sourceName: z.string().min(1),
+      fieldMapping: z.record(z.string()),
+      stripQuotes: z.record(z.boolean()).optional(),
+      refundQuantityCondition: z
+        .object({
+          enabled: z.boolean(),
+          conditionColumn: z.string(),
+          operator: z.string(),
+          compareValue: z.string(),
+          resultType: z.string(),
+          resultValue: z.string(),
+        })
+        .optional(),
+    })
+    const parsed = schema.safeParse(req.body)
+    if (!parsed.success) return res.status(400).json({ message: '参数错误' })
+
+    const { sourceId } = req.params
+    const { sourceName, fieldMapping, stripQuotes, refundQuantityCondition } = parsed.data
+
+    const invalidFields = Object.keys(fieldMapping).filter((key) => !ORDER_FIELDS.includes(key))
+    if (invalidFields.length > 0) {
+      return res.status(400).json({ message: `无效的字段: ${invalidFields.join(', ')}` })
+    }
+
+    const now = new Date().toISOString()
+
+    const result = db
+      .prepare(
+        'UPDATE default_order_sources SET source_name = ?, field_mapping = ?, strip_quotes = ?, refund_quantity_condition = ?, updated_at = ? WHERE source_id = ?',
+      )
+      .run(
+        sourceName,
+        JSON.stringify(fieldMapping),
+        JSON.stringify(stripQuotes || {}),
+        JSON.stringify(refundQuantityCondition || {}),
+        now,
+        sourceId,
+      )
+
+    if (result.changes === 0) return res.status(404).json({ message: '来源不存在' })
+
+    res.json({
+      sourceId,
+      sourceName,
+      fieldMapping,
+      stripQuotes: stripQuotes || {},
+      refundQuantityCondition: refundQuantityCondition || {},
+      updatedAt: now,
+    })
+  })
+
+  app.delete('/api/platform/default-order-sources/:sourceId', auth, requirePlatform, (req, res) => {
+    const { sourceId } = req.params
+
+    const result = db.prepare('DELETE FROM default_order_sources WHERE source_id = ?').run(sourceId)
+
+    if (result.changes === 0) return res.status(404).json({ message: '来源不存在' })
+
+    res.json({ ok: true })
+  })
+
+  app.get('/api/platform/default-order-sources/:sourceId/export', auth, requirePlatform, (req, res) => {
+    const { sourceId } = req.params
+
+    const source = db
+      .prepare(
+        'SELECT source_name, field_mapping, strip_quotes, refund_quantity_condition FROM default_order_sources WHERE source_id = ?',
+      )
+      .get(sourceId)
+
+    if (!source) return res.status(404).json({ message: '来源不存在' })
+
+    const exportData = {
+      sourceName: source.source_name,
+      fieldMapping: JSON.parse(source.field_mapping),
+      stripQuotes: JSON.parse(source.strip_quotes || '{}'),
+      refundQuantityCondition: JSON.parse(source.refund_quantity_condition || '{}'),
+    }
+
+    const content = JSON.stringify(exportData, null, 2)
+    const timestamp = Date.now()
+
+    res.setHeader('Content-Type', 'application/json; charset=utf-8')
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename*=UTF-8''${encodeURIComponent(`${source.source_name}_${timestamp}.json`)}; filename="default_source_config_${timestamp}.json"`,
+    )
+    res.send(content)
+  })
+
+  app.post('/api/platform/default-order-sources/import', auth, requirePlatform, (req, res) => {
+    const schema = z.object({
+      sourceName: z.string().min(1),
+      fieldMapping: z.record(z.string()),
+      stripQuotes: z.record(z.boolean()).optional(),
+      refundQuantityCondition: z
+        .object({
+          enabled: z.boolean(),
+          conditionColumn: z.string(),
+          operator: z.string(),
+          compareValue: z.string(),
+          resultType: z.string(),
+          resultValue: z.string(),
+        })
+        .optional(),
+    })
+    const parsed = schema.safeParse(req.body)
+    if (!parsed.success) return res.status(400).json({ message: '配置文件格式错误' })
+
+    const { sourceName, fieldMapping, stripQuotes, refundQuantityCondition } = parsed.data
+
+    const invalidFields = Object.keys(fieldMapping).filter((key) => !ORDER_FIELDS.includes(key))
+    if (invalidFields.length > 0) {
+      return res.status(400).json({ message: `无效的字段: ${invalidFields.join(', ')}` })
+    }
+
+    const sourceId = nanoid(10)
+    const now = new Date().toISOString()
+
+    try {
+      db.prepare(
+        'INSERT INTO default_order_sources (source_id, source_name, field_mapping, strip_quotes, refund_quantity_condition, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ).run(
+        sourceId,
+        sourceName,
+        JSON.stringify(fieldMapping),
+        JSON.stringify(stripQuotes || {}),
+        JSON.stringify(refundQuantityCondition || {}),
+        now,
+        now,
+      )
+    } catch (e) {
+      const msg = String(e?.message ?? '')
+      if (msg.includes('UNIQUE')) return res.status(409).json({ message: '来源名称已存在' })
+      return res.status(500).json({ message: '导入失败' })
+    }
+
+    res.json({
+      success: true,
+      sourceId,
+      sourceName,
+      message: '导入成功',
+    })
+  })
+
+  app.post('/api/platform/default-order-sources/parse', auth, requirePlatform, (req, res) => {
+    const schema = z.object({
+      sourceId: z.string().min(1),
+      csvData: z.string(),
+    })
+    const parsed = schema.safeParse(req.body)
+    if (!parsed.success) return res.status(400).json({ message: '参数错误' })
+
+    const { sourceId, csvData } = parsed.data
+
+    const source = db.prepare('SELECT * FROM default_order_sources WHERE source_id = ?').get(sourceId)
+
+    if (!source) return res.status(404).json({ message: '来源不存在' })
+
+    const fieldMapping = JSON.parse(source.field_mapping)
+
+    const lines = csvData.trim().split('\n')
+    if (lines.length < 2) {
+      return res.status(400).json({ message: 'CSV数据至少需要包含表头和一行数据' })
+    }
+
+    const stripQuotes = JSON.parse(source.strip_quotes || '{}')
+
+    const previewData = []
+    const maxRows = Math.min(lines.length - 1, 5)
+
+    for (let i = 1; i <= maxRows; i++) {
+      const values = parseCSVLine(lines[i])
+      const row = {}
+      for (const [targetField, excelCol] of Object.entries(fieldMapping)) {
+        let value = ''
+        if (excelCol === '__DEFAULT__') {
+          value = targetField === 'quantity' ? '1' : ''
+        } else {
+          const columnIndex = excelColToIndex(excelCol)
+          value = columnIndex >= 0 && columnIndex < values.length ? values[columnIndex] || '' : ''
+        }
+        if (stripQuotes[targetField]) {
+          value = String(value).replace(/^['`"]|['`"]$/g, '')
+        }
+        row[targetField] = value
+      }
+      previewData.push(row)
+    }
+
+    res.json({
+      success: true,
+      previewData,
+      totalRows: lines.length - 1,
+    })
   })
 
   app.post('/api/tenant/order-sources', auth, requireTenant, (req, res) => {
@@ -641,9 +1047,12 @@ export function registerApi(app, { db }) {
     const tenantId = req.user.tenantId
     const { sourceId, csvData } = parsed.data
 
-    const source = db
+    let source = db
       .prepare('SELECT * FROM order_sources WHERE source_id = ? AND tenant_id = ?')
       .get(sourceId, tenantId)
+    if (!source) {
+      source = db.prepare('SELECT * FROM default_order_sources WHERE source_id = ?').get(sourceId)
+    }
 
     if (!source) return res.status(404).json({ message: '来源不存在' })
 
@@ -696,9 +1105,12 @@ export function registerApi(app, { db }) {
     const tenantId = req.user.tenantId
     const { sourceId, csvData } = parsed.data
 
-    const source = db
+    let source = db
       .prepare('SELECT * FROM order_sources WHERE source_id = ? AND tenant_id = ?')
       .get(sourceId, tenantId)
+    if (!source) {
+      source = db.prepare('SELECT * FROM default_order_sources WHERE source_id = ?').get(sourceId)
+    }
 
     if (!source) return res.status(404).json({ message: '来源不存在' })
 

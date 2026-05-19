@@ -33,6 +33,7 @@ export interface OrderSource {
   fieldMapping: Record<string, string>
   stripQuotes?: Record<string, boolean>
   refundQuantityCondition?: RefundQuantityCondition
+  isDefault?: boolean
   createdAt: string
   updatedAt: string
 }
@@ -51,9 +52,27 @@ export interface ImportSourceImportResult {
   message: string
 }
 
+export interface ImportDefaultSourceBatchResult {
+  success: boolean
+  successCount: number
+  failCount: number
+  results: Array<{
+    defaultSourceId: string
+    sourceId?: string
+    sourceName?: string
+    success: boolean
+    message: string
+  }>
+}
+
 export const orderSourceApi = {
-  listSources() {
-    return requestJson<OrderSource[]>('GET', '/api/tenant/order-sources')
+  listSources(input?: { includeDefaults?: boolean }) {
+    const query = input?.includeDefaults ? '?includeDefaults=1' : ''
+    return requestJson<OrderSource[]>('GET', `/api/tenant/order-sources${query}`)
+  },
+
+  listDefaultSources() {
+    return requestJson<OrderSource[]>('GET', '/api/tenant/default-order-sources')
   },
 
   createSource(input: {
@@ -63,6 +82,20 @@ export const orderSourceApi = {
     refundQuantityCondition?: RefundQuantityCondition
   }) {
     return requestJson<OrderSource>('POST', '/api/tenant/order-sources', input)
+  },
+
+  importFromDefault(defaultSourceId: string) {
+    return requestJson<{ success: boolean; sourceId: string; sourceName: string; message: string }>(
+      'POST',
+      '/api/tenant/order-sources/import-default',
+      { sourceId: defaultSourceId },
+    )
+  },
+
+  importFromDefaults(defaultSourceIds: string[]) {
+    return requestJson<ImportDefaultSourceBatchResult>('POST', '/api/tenant/order-sources/import-default', {
+      sourceIds: defaultSourceIds,
+    })
   },
 
   updateSource(

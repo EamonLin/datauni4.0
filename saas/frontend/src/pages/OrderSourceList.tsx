@@ -88,6 +88,10 @@ export function OrderSourceList() {
   const [importModalVisible, setImportModalVisible] = useState(false)
   const [importPreviewData, setImportPreviewData] = useState<SourceExportData | null>(null)
   const [importLoading, setImportLoading] = useState(false)
+  const [importDefaultModalVisible, setImportDefaultModalVisible] = useState(false)
+  const [defaultSources, setDefaultSources] = useState<OrderSource[]>([])
+  const [defaultSourcesLoading, setDefaultSourcesLoading] = useState(false)
+  const [selectedDefaultSourceIds, setSelectedDefaultSourceIds] = useState<string[]>([])
 
   const loadSources = async () => {
     try {
@@ -234,6 +238,24 @@ export function OrderSourceList() {
     setImportModalVisible(true)
   }
 
+  const handleImportDefaultClick = () => {
+    setSelectedDefaultSourceIds([])
+    setDefaultSources([])
+    setImportDefaultModalVisible(true)
+    void (async () => {
+      setDefaultSourcesLoading(true)
+      try {
+        const { orderSourceApi } = await import('../lib/orderApi')
+        const data = await orderSourceApi.listDefaultSources()
+        setDefaultSources(data)
+      } catch (error: any) {
+        message.error(error?.message || '加载系统默认来源失败')
+      } finally {
+        setDefaultSourcesLoading(false)
+      }
+    })()
+  }
+
   const handleImportFile = async (file: File) => {
     if (!file.name.endsWith('.json')) {
       message.error('请选择 JSON 文件')
@@ -277,6 +299,45 @@ export function OrderSourceList() {
       message.error(error?.message || '导入失败')
     } finally {
       setImportLoading(false)
+    }
+  }
+
+  const handleImportDefaultSubmit = async () => {
+    if (selectedDefaultSourceIds.length === 0) {
+      message.error('请选择要导入的系统默认来源')
+      return
+    }
+    setDefaultSourcesLoading(true)
+    try {
+      const { orderSourceApi } = await import('../lib/orderApi')
+      const result = await orderSourceApi.importFromDefaults(selectedDefaultSourceIds)
+      if (result.failCount === 0) {
+        message.success(`导入成功，共 ${result.successCount} 个`)
+      } else {
+        message.warning(`导入成功 ${result.successCount} 个，失败 ${result.failCount} 个`)
+        const failed = result.results.filter((r) => !r.success)
+        Modal.info({
+          title: '部分导入失败',
+          content: (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {failed.slice(0, 20).map((r) => (
+                <div key={r.defaultSourceId} style={{ fontSize: 12 }}>
+                  {r.sourceName || r.defaultSourceId}：{r.message}
+                </div>
+              ))}
+              {failed.length > 20 ? (
+                <div style={{ fontSize: 12, color: '#999' }}>仅展示前 20 条</div>
+              ) : null}
+            </div>
+          ),
+        })
+      }
+      setImportDefaultModalVisible(false)
+      loadSources()
+    } catch (error: any) {
+      message.error(error?.message || '导入失败')
+    } finally {
+      setDefaultSourcesLoading(false)
     }
   }
 
@@ -382,6 +443,9 @@ export function OrderSourceList() {
         toolBarRender={() => [
           <Button key="add" type="primary" onClick={handleAdd}>
             新增来源配置
+          </Button>,
+          <Button key="importDefault" onClick={handleImportDefaultClick}>
+            从系统默认导入
           </Button>,
           <Button key="import" icon={<ImportOutlined />} onClick={handleImportClick}>
             导入配置
@@ -714,6 +778,35 @@ export function OrderSourceList() {
               </div>
             </div>
           )}
+        </div>
+      </Modal>
+
+      <Modal
+        title="从系统默认导入来源配置"
+        open={importDefaultModalVisible}
+        onOk={handleImportDefaultSubmit}
+        onCancel={() => setImportDefaultModalVisible(false)}
+        confirmLoading={defaultSourcesLoading}
+        okText="确认导入"
+        cancelText="取消"
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <Select
+            placeholder="选择系统默认来源"
+            mode="multiple"
+            value={selectedDefaultSourceIds}
+            onChange={(v) => setSelectedDefaultSourceIds(v)}
+            loading={defaultSourcesLoading}
+            options={defaultSources.map((s) => ({
+              label: s.sourceName,
+              value: s.sourceId,
+            }))}
+            showSearch
+            allowClear
+          />
+          <div style={{ fontSize: 12, color: '#999' }}>
+            导入后会复制为你的租户来源配置，你可以继续编辑。
+          </div>
         </div>
       </Modal>
     </div>
