@@ -111,6 +111,14 @@ export function OrderSourceList() {
       sourceName: '',
       fieldMapping: {},
       stripQuotes: {},
+      refundQuantityCondition: {
+        enabled: false,
+        conditionColumn: '',
+        operator: '=',
+        compareValue: '',
+        resultType: 'fixed',
+        resultValue: '1',
+      },
     })
     setModalVisible(true)
   }

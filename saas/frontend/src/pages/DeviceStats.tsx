@@ -135,7 +135,6 @@ export function DeviceStats() {
   const sourceTotalDevices = sourceStats.reduce((sum, item) => sum + item.deviceCount, 0)
   const sourceTotalQuantity = sourceStats.reduce((sum, item) => sum + item.totalQuantity, 0)
   const sourceTotalAmount = sourceStats.reduce((sum, item) => sum + item.totalAmount, 0)
-  const sourceTotalProducts = sourceStats.reduce((sum, item) => sum + item.productCount, 0)
 
   const columns: ProColumns<DeviceStat>[] = [
     {

@@ -56,11 +56,24 @@ export const orderSourceApi = {
     return requestJson<OrderSource[]>('GET', '/api/tenant/order-sources')
   },
 
-  createSource(input: { sourceName: string; fieldMapping: Record<string, string>; stripQuotes?: Record<string, boolean> }) {
+  createSource(input: {
+    sourceName: string
+    fieldMapping: Record<string, string>
+    stripQuotes?: Record<string, boolean>
+    refundQuantityCondition?: RefundQuantityCondition
+  }) {
     return requestJson<OrderSource>('POST', '/api/tenant/order-sources', input)
   },
 
-  updateSource(sourceId: string, input: { sourceName: string; fieldMapping: Record<string, string>; stripQuotes?: Record<string, boolean> }) {
+  updateSource(
+    sourceId: string,
+    input: {
+      sourceName: string
+      fieldMapping: Record<string, string>
+      stripQuotes?: Record<string, boolean>
+      refundQuantityCondition?: RefundQuantityCondition
+    },
+  ) {
     return requestJson<OrderSource>('PUT', `/api/tenant/order-sources/${sourceId}`, input)
   },
 

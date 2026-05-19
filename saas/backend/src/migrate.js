@@ -27,7 +27,18 @@ export function migrate(db) {
     if (applied.has(file)) continue
     const full = path.join(migrationsDir, file)
     const sql = fs.readFileSync(full, 'utf8')
-    db.exec(sql)
+    const addColumnMatch = sql.match(
+      /ALTER\s+TABLE\s+([A-Za-z0-9_]+)\s+ADD\s+COLUMN\s+([A-Za-z0-9_]+)/i,
+    )
+    if (addColumnMatch) {
+      const tableName = addColumnMatch[1]
+      const columnName = addColumnMatch[2]
+      const cols = db.prepare(`PRAGMA table_info(${tableName})`).all()
+      const exists = cols.some((c) => c.name === columnName)
+      if (!exists) db.exec(sql)
+    } else {
+      db.exec(sql)
+    }
     db.prepare('INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)').run(
       file,
       nowIso(),
